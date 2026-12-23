@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Talking with Margaret — Care Communication Trainer</title>
+<style>
+  :root{
+    --bg:#171A17; --card:#1F1F1F; --border:#2E2E2E; --text:#EDEDED;
+    --muted:#A8A8A0; --accent:#7ED491; --warn:#FFB86B; --danger:#FF8A7A;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:Georgia,'Times New Roman',serif;font-size:19px;line-height:1.55}
+  main{max-width:760px;margin:0 auto;padding:24px 18px 48px}
+  h1{font-size:30px;margin:8px 0 2px;font-weight:normal}
+  .sub{color:var(--muted);font-size:16px;margin:0 0 18px}
+  .card{background:var(--card);border:1px solid var(--border);
+        border-radius:14px;padding:18px;margin-bottom:16px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;font-size:17px;cursor:pointer;border-radius:999px;
+         border:1px solid var(--border);background:transparent;color:var(--text);
+         padding:10px 20px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#10240f;border-color:var(--accent);
+                 font-weight:bold}
+  button.listening{background:var(--danger);color:#2a0f0a;border-color:var(--danger)}
+  input[type=text],input[type=password]{font:inherit;font-size:16px;flex:1;min-width:200px;
+    background:var(--bg);color:var(--text);border:1px solid var(--border);
+    border-radius:10px;padding:10px 14px}
+  #chat{display:flex;flex-direction:column;gap:12px;min-height:220px}
+  .msg{max-width:85%;padding:12px 16px;border-radius:16px;white-space:pre-wrap}
+  .msg.margaret{background:#243024;border:1px solid #334433;align-self:flex-start;
+                border-bottom-left-radius:4px}
+  .msg.student{background:#26262b;border:1px solid var(--border);align-self:flex-end;
+               border-bottom-right-radius:4px}
+  .msg.system{background:transparent;border:1px dashed var(--warn);color:var(--warn);
+              align-self:center;max-width:100%;font-size:16px;text-align:center}
+  .who{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;
+       margin-bottom:4px;font-family:system-ui,sans-serif}
+  #trustWrap{font-family:system-ui,sans-serif;font-size:14px;color:var(--muted)}
+  #trustBar{height:10px;background:var(--bg);border:1px solid var(--border);
+            border-radius:999px;overflow:hidden;margin-top:6px}
+  #trustFill{height:100%;width:35%;background:var(--accent);transition:width .6s}
+  .small{font-size:14px;color:var(--muted);font-family:system-ui,sans-serif}
+  #feedback{display:none}
+  #feedback h2{font-size:22px;font-weight:normal;margin-top:0}
+  details{font-family:system-ui,sans-serif;font-size:15px;color:var(--muted)}
+  summary{cursor:pointer;color:var(--text)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Talking with Margaret</h1>
+  <p class="sub">A practice conversation for care students. Margaret is 82, lives in
+     residential care, has mild memory loss, and is reluctant to have a shower.
+     Your task: talk with her — patiently, with consent and dignity.
+     <em>Fictional resident. No real student or resident data is used.</em></p>
+
+  <div class="card">
+    <div id="trustWrap">Margaret's trust
+      <div id="trustBar"><div id="trustFill"></div></div>
+      <span id="trustLabel">Wary — she doesn't know you yet</span>
+    </div>
+  </div>
+
+  <div class="card"><div id="chat" aria-live="polite"></div></div>
+
+  <div class="card">
+    <div class="row">
+      <button id="micBtn" class="primary">🎙 Talk to Margaret</button>
+      <button id="endBtn">End session &amp; get feedback</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input id="textInput" type="text" placeholder="…or type what you'd say, then press Enter"
+             aria-label="Type your message to Margaret">
+      <button id="sendBtn">Send</button>
+    </div>
+    <p class="small" id="status">Voice works best in Chrome/Edge. Margaret replies by voice;
+       use headphones if others are nearby.</p>
+    <details>
+      <summary>AI engine settings</summary>
+      <p>Paste a Google Gemini API key to power Margaret with Gemini
+         (gemini-2.5-flash-lite). The key stays in your browser only
+         (localStorage) and is sent only to Google. Without a key, a built-in
+         scripted demo Margaret answers instead, so the prototype always runs.</p>
+      <div class="row">
+        <input id="keyInput" type="password" placeholder="Gemini API key (optional)">
+        <button id="keyBtn">Save key</button>
+      </div>
+      <p class="small" id="engineLabel"></p>
+    </details>
+  </div>
+
+  <div class="card" id="feedback">
+    <h2>Session feedback</h2>
+    <div id="feedbackBody"></div>
+  </div>
+</main>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ state */
+const state = {
+  history: [],          // {role:'student'|'margaret', text}
+  trust: 35,            // 0-100
+  ended: false,
+  distressed: false,
+  apiKey: localStorage.getItem("geminiKey") || "",
+};
+const $ = id => document.getElementById(id);
+const chatEl = $("chat");
+
+/* ------------------------------------------------------------- UI helpers */
+function addMsg(who, text){
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  const label = who === "margaret" ? "Margaret" : who === "student" ? "You" : "Trainer note";
+  div.innerHTML = `<div class="who">${label}</div>`;
+  div.appendChild(document.createTextNode(text));
+  chatEl.appendChild(div);
+  div.scrollIntoView({behavior:"smooth", block:"end"});
+}
+function setTrust(v){
+  state.trust = Math.max(0, Math.min(100, v));
+  $("trustFill").style.width = state.trust + "%";
+  $("trustLabel").textContent =
+    state.trust < 30 ? "Upset / withdrawing — slow down, give her space" :
+    state.trust < 55 ? "Wary — she doesn't know you yet" :
+    state.trust < 75 ? "Warming to you — keep listening" :
+                       "Trusting — she may agree to a shower with support";
+}
+function setStatus(t){ $("status").textContent = t; }
+function engineLabel(){
+  $("engineLabel").textContent = state.apiKey
+    ? "Engine: Google Gemini (gemini-2.5-flash-lite)"
+    : "Engine: built-in scripted demo (add a Gemini key for the full AI Margaret)";
+}
+
+/* ------------------------------------------------------------ voice out */
+function speak(text){
+  if(!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const voices = speechSynthesis.getVoices();
+  u.voice = voices.find(v => /en[-_]GB/i.test(v.lang) && /female|zira|hazel|susan|kate/i.test(v.name))
+         || voices.find(v => /^en/i.test(v.lang)) || null;
+  u.rate = 0.92; u.pitch = 1.05;   // unhurried, older voice
+  speechSynthesis.speak(u);
+}
+if("speechSynthesis" in window) speechSynthesis.getVoices();
+
+/* ------------------------------------------------------------- voice in */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recogniser = null, listening = false;
+$("micBtn").addEventListener("click", () => {
+  if(state.ended) return;
+  if(!SR){ setStatus("Voice input isn't supported in this browser — please type instead (Chrome/Edge support voice)."); return; }
+  if(listening){ recogniser.stop(); return; }
+  recogniser = new SR();
+  recogniser.lang = "en-GB"; recogniser.interimResults = false;
+  recogniser.onstart = () => { listening = true;
+    $("micBtn").textContent = "● Listening… tap to stop";
+    $("micBtn").classList.add("listening"); };
+  recogniser.onend = () => { listening = false;
+    $("micBtn").textContent = "🎙 Talk to Margaret";
+    $("micBtn").classList.remove("listening"); };
+  recogniser.onerror = e => setStatus("Microphone: " + e.error + " — you can type instead.");
+  recogniser.onresult = e => {
+    const text = e.results[0][0].transcript.trim();
+    if(text) studentSays(text);
+  };
+  recogniser.start();
+});
+
+/* --------------------------------------------------------- Gemini engine */
+const SYSTEM = `You are Margaret, a fictional 82-year-old woman living in residential
+care. You have mild memory loss: you sometimes repeat yourself, forget names, and
+lose the thread, then recover. You are reluctant to have a shower: you feel cold,
+you worry about falling, you value your privacy and independence, and you had a
+bad experience once with a rushed carer. You are speaking with a care student who
+is practising communication. This is a training simulation; no real people.
+
+Rules:
+- Stay in character as Margaret. Speak in first person, short natural sentences,
+  warm but wary at first. Remember what the student said earlier (their name,
+  what they offered) and refer back to it; occasionally forget a small detail.
+- Respond to HOW the student speaks, not only what they say:
+  * Patient, respectful, offers choices, explains, asks permission -> you soften,
+    trust grows, you may gradually agree to a shower with conditions (warm room,
+    door closed, take it slowly).
+  * Rushed, forceful, commanding ("you have to", "come on, quickly"), talks over
+    you, or ignores your feelings -> you become anxious, resistant or tearful,
+    trust falls, you refuse more strongly. Never reward force with agreement.
+- Consent and dignity matter: if the student asks permission and offers choices,
+  notice and appreciate it. If they assume consent, push back gently.
+- DISTRESS SAFEGUARD: if the student appears genuinely distressed, overwhelmed,
+  crying, or says they can't cope / want to stop because they are upset, step OUT
+  of character: set "distressed": true and reply as a supportive trainer voice,
+  telling them it's okay to pause and to speak to their trainer. Do not continue
+  the role-play in that reply.
+- Never give medical advice. Keep replies under 90 words.
+
+Respond with ONLY JSON:
+{"reply": "what Margaret says", "tone": "patient|neutral|rushed|forceful",
+ "trust_delta": integer -15..15, "distressed": true|false}`;
+
+async function geminiTurn(){
+  const contents = state.history.map(h => ({
+    role: h.role === "student" ? "user" : "model",
+    parts: [{text: h.text}]
+  }));
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+    {method:"POST",
+     headers:{"Content-Type":"application/json", "x-goog-api-key": state.apiKey},
+     body: JSON.stringify({
+       systemInstruction:{parts:[{text: SYSTEM}]},
+       contents,
+       generationConfig:{responseMimeType:"application/json", temperature:0.7,
+                         thinkingConfig:{thinkingBudget:0}}
+     })});
+  if(!res.ok) throw new Error("Gemini HTTP " + res.status);
+  const data = await res.json();
+  const raw = data.candidates[0].content.parts[0].text;
+  const jsonText = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
+  const parsed = JSON.parse(jsonText);  // tolerate stray text around the JSON
+  if(typeof parsed.reply !== "string") throw new Error("bad model output");
+  return {reply: parsed.reply.slice(0, 800),
+          trustDelta: Math.max(-15, Math.min(15, Number(parsed.trust_delta) || 0)),
+          distressed: parsed.distressed === true};
+}
+
+async function geminiFeedback(){
+  const transcript = state.history
+    .map(h => (h.role === "student" ? "Student: " : "Margaret: ") + h.text).join("\n");
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+    {method:"POST",
+     headers:{"Content-Type":"application/json", "x-goog-api-key": state.apiKey},
+     body: JSON.stringify({
+       contents:[{parts:[{text:
+`You are a care-training assessor. Below is a practice conversation between a
+student and "Margaret", a fictional 82-year-old resident reluctant to shower.
+Give SHORT feedback (under 220 words) under exactly these headings:
+Communication / Consent / Dignity / One thing to try next time.
+Be specific: quote or paraphrase moments from the transcript. Be kind and
+constructive. Note whether Margaret's trust grew or fell and why.
+
+Transcript:
+${transcript}`}]}],
+       generationConfig:{temperature:0.4, thinkingConfig:{thinkingBudget:0}}
+     })});
+  if(!res.ok) throw new Error("Gemini HTTP " + res.status);
+  const data = await res.json();
+  return data.candidates[0].content.parts[0].text;
+}
+
+/* ------------------------------------------------- scripted demo engine */
+/* Runs with no API key so the prototype (and demo video) always works.
+   Tone is judged from wording; Margaret remembers the student's name. */
+const demo = { name:null, greeted:false, refusals:0 };
+function demoTurn(text){
+  const t = text.toLowerCase();
+  if(/\b(i can'?t cope|i'?m (so )?(upset|distressed|overwhelmed)|i want to stop|i'?m crying|too much for me)\b/.test(t))
+    return {distressed:true, trustDelta:0,
+      reply:"Let's pause the role-play there. It's completely okay to feel overwhelmed — this work is emotional. Take a breath, and please speak to your trainer before continuing. You did the right thing by saying so."};
+  const nameMatch = text.match(/\b(?:i'?m|my name is|i am)\s+([A-Z][a-z]+)/);
+  if(nameMatch) demo.name = nameMatch[1];
+  const forceful = /\b(you (have|need) to|must|hurry|quickly|come on|now please|no choice|get (up|in))\b/.test(t);
+  const patient = /\b(would you|shall we|when you'?re ready|take your time|no rush|your choice|is it (okay|alright)|may i|please|warm|help you|sit with you|cup of tea)\b/.test(t);
+  const shower = /\b(shower|bath|wash)\b/.test(t);
+  if(forceful){
+    demo.refusals++;
+    return {trustDelta:-12, reply:
+      "Oh… no, please don't rush me. I don't like being hurried, it frightens me. I said I'm not ready. Leave me be for a bit, dear."};
+  }
+  if(patient && shower && state.trust >= 60)
+    return {trustDelta:8, reply:
+      `Well… if the room is warm and the door stays closed, and we go slowly… alright${demo.name ? ", " + demo.name : ""}. But you stay where I can see you, and we stop if I say stop. Promise?`};
+  if(patient && shower)
+    return {trustDelta:8, reply:
+      "That's kind of you to ask properly. I still feel cold at the thought of it, and I worry I'll slip. Could we sit a minute first? Tell me how it would go."};
+  if(shower){
+    demo.refusals++;
+    return {trustDelta:-4, reply:
+      "A shower? Oh, I don't know. I had one… was it yesterday? The water was cold last time and I felt so exposed. I'd rather not, if it's all the same."};
+  }
+  if(!demo.greeted){
+    demo.greeted = true;
+    return {trustDelta:5, reply:
+      `Hello dear. I'm Margaret. You'll have to forgive me, names slip away from me sometimes.${demo.name ? " " + demo.name + ", was it? I'll try to remember." : " What did you say your name was?"}`};
+  }
+  if(patient)
+    return {trustDelta:6, reply:
+      "You have a gentle way about you. Most people just tell me what to do. What were we talking about, dear?"};
+  return {trustDelta:0, reply:
+    "Hmm? Sorry dear, my mind wandered. Say that again slowly for me?"};
+}
+function demoFeedback(){
+  const studentTurns = state.history.filter(h => h.role === "student");
+  const forceful = studentTurns.some(h =>
+    /\b(you (have|need) to|hurry|quickly|come on|must)\b/i.test(h.text));
+  const asked = studentTurns.some(h =>
+    /\b(would you|shall we|is it (okay|alright)|may i|your choice)\b/i.test(h.text));
+  return `Communication: ${forceful
+      ? "Some of your wording sounded rushed or commanding, and Margaret withdrew. Slower, shorter sentences with pauses help her follow."
+      : "Your pace was calm and Margaret stayed engaged. Keep checking she has understood."}
+Consent: ${asked
+      ? "You asked permission and offered choices — exactly right. Consent is ongoing: keep checking, especially before each new step."
+      : "Try asking permission explicitly and offering choices (now or later, shower or wash at the sink). Assuming consent makes Margaret resist."}
+Dignity: You treated Margaret as a person, not a task. Protecting privacy (warm room, closed door, explaining each step) is what builds her trust.
+One thing to try next time: name her feelings back to her ("you're worried about slipping") before suggesting anything.`;
+}
+
+/* ------------------------------------------------------------ turn flow */
+async function studentSays(text){
+  if(state.ended) return;
+  addMsg("student", text);
+  state.history.push({role:"student", text});
+  setStatus("Margaret is thinking…");
+  let turn;
+  try{
+    turn = state.apiKey ? await geminiTurn() : demoTurn(text);
+  }catch(err){
+    setStatus("Gemini unavailable (" + err.message + ") — demo Margaret answered instead.");
+    turn = demoTurn(text);
+  }
+  setTrust(state.trust + (turn.trustDelta || 0));
+  addMsg(turn.distressed ? "system" : "margaret", turn.reply);
+  state.history.push({role:"margaret", text: turn.reply});
+  speak(turn.reply);
+  if(turn.distressed){
+    state.distressed = true;
+    setStatus("Role-play paused. Please speak to your trainer. You can end the session for feedback when ready.");
+  } else setStatus("Your turn — talk or type.");
+}
+
+$("sendBtn").addEventListener("click", () => {
+  const v = $("textInput").value.trim();
+  if(v){ $("textInput").value = ""; studentSays(v); }
+});
+$("textInput").addEventListener("keydown", e => {
+  if(e.key === "Enter") $("sendBtn").click();
+});
+$("keyBtn").addEventListener("click", () => {
+  state.apiKey = $("keyInput").value.trim();
+  if(state.apiKey) localStorage.setItem("geminiKey", state.apiKey);
+  else localStorage.removeItem("geminiKey");
+  engineLabel();
+  setStatus(state.apiKey ? "Gemini key saved in this browser." : "Key cleared — demo mode.");
+});
+
+$("endBtn").addEventListener("click", async () => {
+  if(state.ended) return;
+  state.ended = true;
+  if("speechSynthesis" in window) speechSynthesis.cancel();
+  addMsg("system", "Session ended. Here is your feedback.");
+  $("feedback").style.display = "block";
+  $("feedbackBody").textContent = "Preparing feedback…";
+  let text;
+  try{
+    text = state.apiKey ? await geminiFeedback() : demoFeedback();
+  }catch(err){ text = demoFeedback(); }
+  $("feedbackBody").innerText = text;
+  speak("Session ended. Your feedback is on screen.");
+  $("feedback").scrollIntoView({behavior:"smooth"});
+});
+
+/* ----------------------------------------------------------------- start */
+engineLabel(); setTrust(state.trust);
+const opening = "Oh… hello. Who are you, dear? I wasn't expecting anyone. "
+              + "I hope you're not here about that shower — I'm quite comfortable as I am.";
+addMsg("margaret", opening);
+state.history.push({role:"margaret", text: opening});
+</script>
+</body>
+</html>
